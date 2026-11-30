@@ -13,9 +13,14 @@
    /plugin install whl-data@whl-marketplace
    ```
 2. เริ่ม session ใหม่ แล้วพิมพ์ `/whl-data:whl-setup` (หรือบอก Claude ว่า "ตรวจการตั้งค่า WHL") - Claude จะตรวจทีละข้อและพาแก้
+   ข้อแรกคือสร้าง workspace `~/WHL` (Claude ขออนุญาตก่อน)
+3. **ปิด session นี้ แล้วเปิด Claude Code ใหม่โดยเลือกโฟลเดอร์ `~/WHL`** (ในแอป: ตอนเริ่ม session ใหม่ให้เลือกโฟลเดอร์ `C:\Users\<ชื่อคุณ>\WHL`)
+   แล้วพิมพ์ `/whl-data:whl-setup` อีกครั้งเพื่อทำข้อที่เหลือ
+   - เหตุผล: กติกาใน `~/WHL/CLAUDE.md` (โครงโฟลเดอร์ ความปลอดภัย) และการบันทึกไฟล์ลง project จะทำงานเฉพาะเมื่อเปิด Claude Code ที่ `~/WHL` เท่านั้น
+4. ต่อจากนี้ **เปิด Claude Code ที่ `~/WHL` ทุกครั้ง** ที่ทำงานข้อมูล
 
 ## Checklist ที่ทุกคนต้องผ่าน
-- [ ] Workspace มาตรฐาน `~/WHL` (เปิด Claude Code ที่นี่เสมอ) - ดูโครงด้านล่าง
+- [ ] Workspace มาตรฐาน `~/WHL` และเปิด Claude Code ใหม่ที่โฟลเดอร์นี้แล้ว (ต่อไปเปิดที่นี่เสมอ) - ดูโครงด้านล่าง
 - [ ] Python 3.9+ และ `keyring`
 - [ ] CloudViu: login ด้วยบัญชีของตัวเอง (`--account <ชื่อ> login`) แล้ว `doctor` ผ่าน
 - [ ] Google Drive connector (บัญชี @whitelineactivation.com)
