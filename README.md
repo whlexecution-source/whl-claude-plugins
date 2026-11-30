@@ -7,6 +7,8 @@
 | `whl-data` | `whl-setup` (checklist ตั้งค่าเครื่อง), `whl-workspace` (โครงโฟลเดอร์งานมาตรฐาน), `cloudviu-connector` (CloudViu job-records + attendance API), `gas-connect` (แก้ Apps Script ผ่าน Chrome) |
 
 ## ติดตั้ง (ผู้ใช้ทั่วไป)
+คู่มือฉบับเต็มพร้อมวิธีแก้ปัญหา: [คู่มือตั้งค่า Claude สำหรับ Data Admin](https://docs.google.com/document/d/1LfY9pchbsLAxZKADUNdz0I9QJ7gyt3Bn9ojCRrIRLhU/edit) (เปิดได้เฉพาะบัญชีองค์กร)
+
 0. ติดตั้ง **Git for Windows** จาก https://git-scm.com/download/win (กด Next ตามค่าเริ่มต้นได้ทั้งหมด หรือให้ทีม IT ติดตั้ง)
    แล้วปิดแอป Claude ให้สนิทและเปิดใหม่ - ไม่มี Git จะเพิ่ม marketplace ไม่ได้ ("Git is required to add marketplaces")
 1. ใน Claude Code พิมพ์ (repo เป็น public ไม่ต้อง login GitHub)
