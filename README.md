@@ -7,6 +7,8 @@
 | `whl-data` | `whl-setup` (checklist ตั้งค่าเครื่อง), `whl-workspace` (โครงโฟลเดอร์งานมาตรฐาน), `cloudviu-connector` (CloudViu job-records + attendance API), `gas-connect` (แก้ Apps Script ผ่าน Chrome) |
 
 ## ติดตั้ง (ผู้ใช้ทั่วไป)
+0. ติดตั้ง **Git for Windows** จาก https://git-scm.com/download/win (กด Next ตามค่าเริ่มต้นได้ทั้งหมด หรือให้ทีม IT ติดตั้ง)
+   แล้วปิดแอป Claude ให้สนิทและเปิดใหม่ - ไม่มี Git จะเพิ่ม marketplace ไม่ได้ ("Git is required to add marketplaces")
 1. ใน Claude Code พิมพ์ (repo เป็น public ไม่ต้อง login GitHub)
    ```
    /plugin marketplace add whlexecution-source/whl-claude-plugins
@@ -20,6 +22,7 @@
 4. ต่อจากนี้ **เปิด Claude Code ที่ `~/WHL` ทุกครั้ง** ที่ทำงานข้อมูล
 
 ## Checklist ที่ทุกคนต้องผ่าน
+- [ ] Git for Windows (ต้องมีก่อนติดตั้ง plugin)
 - [ ] Workspace มาตรฐาน `~/WHL` และเปิด Claude Code ใหม่ที่โฟลเดอร์นี้แล้ว (ต่อไปเปิดที่นี่เสมอ) - ดูโครงด้านล่าง
 - [ ] Python 3.9+ และ `keyring`
 - [ ] CloudViu: login ด้วยบัญชีของตัวเอง (`--account <ชื่อ> login`) แล้ว `doctor` ผ่าน
