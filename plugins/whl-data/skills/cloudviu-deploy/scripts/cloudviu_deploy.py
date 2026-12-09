@@ -7,6 +7,7 @@ cloudviu-deploy : วางแผน deploy (ใครลงร้านไห�
   python cloudviu_deploy.py --account <บัญชี> --org <id> deploy-copy --job <job> --from-day 2026-12-14 --to-day 2026-12-15 [--yes]
   # วางแผนจากไฟล์ CSV (คอลัมน์ date, outletId, userId)
   python cloudviu_deploy.py --account <บัญชี> --org <id> deploy-file --job <job> --file plan.csv [--yes]
+  # เปลี่ยนคนในร้านที่ลงผิด: ใส่ --replace กับ deploy-copy / deploy-file (ลบคนเดิมแล้วลงคนใหม่ ยืนยันครั้งเดียว)
   # ลบ entry ที่ยังไม่เริ่มงาน (pending)
   python cloudviu_deploy.py --account <บัญชี> --org <id> deploy-delete --job <job> --entries <id> [<id>...] [--yes]
 
@@ -222,6 +223,8 @@ def apply_plan(c, s, a, want):
         c.die(f"ร้าน {multi[0][1]} วัน {multi[0][0]} มีแผนมากกว่า 1 คน - เทมเพลตใส่ได้ช่องละคน หยุดไว้ก่อน (ทำในหน้าเว็บ)")
     wb, ws, rows, cols, users = get_template(c, s, a.job, start, end)
     have = {(day(e["date"]), e["outletId"]): e["userId"] for e in cur}
+    entry_at = {(day(e["date"]), e["outletId"]): e for e in cur}
+    replace = getattr(a, "replace", False)
     add, same, clash, bad = [], [], [], []
     for (d, oid), uid in sorted(want.items()):
         if oid not in rows or d not in cols:
@@ -234,62 +237,115 @@ def apply_plan(c, s, a, want):
             clash.append((d, oid, uid, have[(d, oid)]))
         else:
             add.append((d, oid, uid))
-    # คนที่มีงานร้านอื่นในวันนั้นอยู่แล้ว (พนักงานหมุนร้าน) - ค่าเริ่มต้นไม่ซ้อนงาน
+    repl = list(clash) if replace else []
+    kept_clash = [] if replace else clash
+    # ใครทำงานร้านไหนแต่ละวัน (หลังเอาคนที่ถูกแทนออก) - ค่าเริ่มต้นไม่ให้คนเดียวลงหลายร้านในวันเดียว
     booked = collections.defaultdict(set)
     for (d, oid), u in have.items():
         booked[(d, u)].add(oid)
-    busy, keep = [], []
-    for d, oid, uid in add:
-        if booked[(d, uid)] and not getattr(a, "allow_double", False):
-            busy.append((d, oid, uid, sorted(booked[(d, uid)])))
-        else:
-            keep.append((d, oid, uid))
-            booked[(d, uid)].add(oid)
-    add = keep
+    for d, oid, uid, old in repl:
+        booked[(d, old)].discard(oid)
+    busy = []
+
+    def take(items):
+        out = []
+        for it in items:
+            d, oid, uid = it[0], it[1], it[2]
+            if booked[(d, uid)] and not getattr(a, "allow_double", False):
+                busy.append((d, oid, uid, sorted(booked[(d, uid)])))
+            else:
+                out.append(it)
+                booked[(d, uid)].add(oid)
+        return out
+    add = take(add)
+    repl = take(repl)
     double = sorted({k for k, v in booked.items() if len(v) > 1})
     print(f"job {a.job} {meta.get('name') or ''} | {start}..{end} | แผนเดิมในช่วงนี้ {len(cur)} รายการ")
-    print(f"จะเพิ่ม {len(add)} | มีแล้ว (ข้าม) {len(same)} | ร้านนั้นมีคนอื่นอยู่แล้ว (ไม่แตะ) {len(clash)} | "
-          f"คนนั้นมีงานร้านอื่นวันนั้นแล้ว (ข้าม) {len(busy)} | ใช้ไม่ได้ {len(bad)}")
+    print(f"จะเพิ่ม {len(add)} | จะเปลี่ยนคน {len(repl)} | มีแล้ว (ข้าม) {len(same)} | "
+          f"ร้านนั้นมีคนอื่นอยู่แล้ว (ไม่แตะ) {len(kept_clash)} | คนนั้นมีงานร้านอื่นวันนั้นแล้ว (ข้าม) {len(busy)} | ใช้ไม่ได้ {len(bad)}")
     for d, oid, uid, other in busy[:20]:
         print(f"  - {d} outlet {oid}: user {uid} มีงานที่ outlet {other} วันนั้นแล้ว - ข้าม (ใส่ --allow-double ถ้าตั้งใจให้ทำ 2 ร้าน)")
     for d, oid, uid in add[:60]:
         print(f"  + {d} outlet {oid} {str(ws.cell(rows[oid], 1).value)[:40]} <- user {uid}")
-    for d, oid, uid, old in clash[:20]:
-        print(f"  ! {d} outlet {oid}: แผนเดิมเป็น user {old} (ต้องการ user {uid}) - ไม่เปลี่ยน ถ้าจะเปลี่ยนให้ลบของเดิมก่อน")
+    for d, oid, uid, old in repl[:60]:
+        print(f"  ~ {d} outlet {oid} {str(ws.cell(rows[oid], 1).value)[:40]}: user {old} -> user {uid} "
+              f"(ลบ entry {entry_at[(d, oid)]['id']} แล้วลงใหม่)")
+    for d, oid, uid, old in kept_clash[:20]:
+        print(f"  ! {d} outlet {oid}: แผนเดิมเป็น user {old} (ต้องการ user {uid}) - ไม่เปลี่ยน (ใส่ --replace เพื่อเปลี่ยนคน)")
     for d, oid, uid, why in bad[:20]:
         print(f"  x {d} outlet {oid} user {uid}: {why}")
     if double:
         print(f"  ! คนเดียวจะมีหลายร้านในวันเดียว: {[(str(d), u) for d, u in double[:5]]}")
-    if not add:
+    if not add and not repl:
         return
     if not a.yes:
         print("dry-run (ยังไม่ได้เขียนอะไร) - ตรวจรายการแล้วใส่ --yes เพื่อวางแผนจริง")
         return
-    for d, oid, uid in add:
+
+    # 1) เปลี่ยนคน: ลบ entry เดิมก่อน แล้วอ่านกลับว่าหายจริง (ถ้าลบไม่ได้ หยุดก่อนลงคนใหม่)
+    removed = []
+    if repl:
+        for d, oid, uid, old in repl:
+            eid = entry_at[(d, oid)]["id"]
+            code, _raw = delete_entry(c, s, a.job, eid)
+            log(a.account, c.PROJECT_ID, "deploy-replace-delete", f"job{a.job} entry{eid} {d} outlet{oid} user{old}", code, "")
+        _, mid = entries(c, s, a.job, start, end)
+        mid_ids = {e["id"] for e in mid}
+        removed = [r for r in repl if entry_at[(r[0], r[1])]["id"] not in mid_ids]
+        still = [r for r in repl if r not in removed]
+        print(f"ลบแผนเดิมเพื่อเปลี่ยนคน: สำเร็จ {len(removed)}/{len(repl)}")
+        if still:
+            print(f"!! ลบไม่สำเร็จ {len(still)} รายการ เช่น {still[:3]} - หยุด (ยังไม่ได้ลงคนใหม่)")
+            if removed:
+                print("!! รายการที่ลบไปแล้ว ต้องลงคนใหม่ต่อ: " + ", ".join(f"{d} outlet {oid} -> user {uid}" for d, oid, uid, _ in removed))
+            sys.exit(2)
+        # เทมเพลตใหม่หลังลบ (ช่องของคนเดิมต้องว่างแล้ว)
+        wb, ws, rows, cols, users = get_template(c, s, a.job, start, end)
+        for d, oid, uid, old in repl:
+            if cell_user(ws, rows[oid], cols[d]) is not None:
+                print(f"!! ช่อง {d} outlet {oid} ยังไม่ว่างหลังลบ - หยุด")
+                print("!! ต้องลงคนใหม่ต่อ: " + ", ".join(f"{dd} outlet {o} -> user {u}" for dd, o, u, _ in removed))
+                sys.exit(2)
+
+    # 2) ลงคนใหม่ทั้งหมดในอัปโหลดเดียว
+    todo = add + [(d, oid, uid) for d, oid, uid, _ in repl]
+    for d, oid, uid in todo:
         ws.cell(rows[oid], cols[d]).value = users[uid]
     code, raw = upload(c, s, a.job, wb)
     info = reply_info(c, raw)
     print(f"อัปโหลด HTTP {code} | ตอบกลับ: {json.dumps(info, ensure_ascii=False, default=str)[:300]}")
     _, after = entries(c, s, a.job, start, end)
     now = {(day(e["date"]), e["outletId"]): e["userId"] for e in after}
-    ok = [x for x in add if now.get((x[0], x[1])) == x[2]]
-    lost = [k for k, u in have.items() if now.get(k) != u]
-    expect = len(cur) + len(ok)
+    ok = [x for x in todo if now.get((x[0], x[1])) == x[2]]
+    changed = {(d, oid) for d, oid, _, _ in repl}
+    lost = [k for k, u in have.items() if k not in changed and now.get(k) != u]
+    expect = len(cur) + len(add)
     dup = [k for k, n in collections.Counter((day(e["date"]), e["outletId"]) for e in after).items() if n > 1]
-    print(f"อ่านกลับ: เพิ่มสำเร็จ {len(ok)}/{len(add)} | แผนเดิมที่หายไป {len(lost)} | ซ้ำ {len(dup)} | "
+    print(f"อ่านกลับ: เพิ่ม {len([x for x in add if x in ok])}/{len(add)} | เปลี่ยนคน "
+          f"{len([x for x in ok if (x[0], x[1]) in changed])}/{len(repl)} | แผนเดิมที่หายไป {len(lost)} | ซ้ำ {len(dup)} | "
           f"รวมตอนนี้ {len(after)} รายการ (ควรเป็น {expect})")
     if lost:
-        print(f"!! แผนเดิมหายไป {len(lost)} รายการ เช่น {lost[:3]} - แจ้งผู้ใช้ทันที (อัปโหลดเทมเพลตอาจแทนที่ทั้งช่วง)")
+        print(f"!! แผนเดิมหายไป {len(lost)} รายการ เช่น {lost[:3]} - แจ้งผู้ใช้ทันที")
     if dup or len(after) != expect:
         print(f"!! จำนวนไม่ตรง/มีรายการซ้ำ เช่น {dup[:3]} - แจ้งผู้ใช้ทันที แล้วลบตัวที่ซ้ำด้วย deploy-delete")
     log(a.account, c.PROJECT_ID, a.cmd, f"job{a.job} {start}..{end}", code,
-        f"want={len(add)} ok={len(ok)} lost={len(lost)} dup={len(dup)} total={len(after)}/{expect} "
+        f"add={len(add)} replace={len(repl)} ok={len(ok)} lost={len(lost)} dup={len(dup)} total={len(after)}/{expect} "
         f"reply={json.dumps(info, ensure_ascii=False, default=str)[:150]}")
-    if len(ok) < len(add) or lost or dup or len(after) != expect:
-        missing = [x for x in add if x not in ok]
+    if len(ok) < len(todo) or lost or dup or len(after) != expect:
+        missing = [x for x in todo if x not in ok]
         if missing:
             print(f"!! ไม่สำเร็จ {len(missing)} รายการ เช่น {missing[:3]}")
+            gone_old = [r for r in repl if (r[0], r[1], r[2]) in missing]
+            if gone_old:
+                print("!! ร้านเหล่านี้ลบคนเดิมไปแล้วแต่ลงคนใหม่ไม่สำเร็จ (ตอนนี้ว่าง) - ลงใหม่หรือคืนคนเดิม: "
+                      + ", ".join(f"{d} outlet {oid} (เดิม user {old}, ใหม่ user {uid})" for d, oid, uid, old in gone_old))
         sys.exit(2)
+
+
+def delete_entry(c, s, job, eid):
+    return send(s, "POST", f"{c.BASE}/jobs/{job}/deployment-entries.data",
+                urllib.parse.urlencode({"payload": json.dumps(eid), "action": "delete"}).encode(),
+                "application/x-www-form-urlencoded")
 
 
 def cmd_copy(c, s, a):
@@ -347,9 +403,7 @@ def cmd_delete(c, s, a):
         print("dry-run - ใส่ --yes เพื่อลบจริง (ย้อนกลับไม่ได้)")
         return
     for i in ids:
-        code, raw = send(s, "POST", f"{c.BASE}/jobs/{a.job}/deployment-entries.data",
-                         urllib.parse.urlencode({"payload": json.dumps(i), "action": "delete"}).encode(),
-                         "application/x-www-form-urlencoded")
+        code, raw = delete_entry(c, s, a.job, i)
         _, after = entries(c, s, a.job, start, end)
         gone = i not in {e["id"] for e in after}
         print(f"  entry {i}: HTTP {code} | อ่านกลับ: {'ลบแล้ว' if gone else 'ยังอยู่ ' + json.dumps(reply_info(c, raw), ensure_ascii=False)[:200]}")
@@ -370,12 +424,14 @@ def main():
     cp.add_argument("--outlets", nargs="+", help="เฉพาะบางร้าน (outletId)")
     cp.add_argument("--yes", action="store_true")
     cp.add_argument("--allow-double", action="store_true", help="ยอมให้คนเดียวมีหลายร้านในวันเดียว")
+    cp.add_argument("--replace", action="store_true", help="ร้านที่มีคนอื่นอยู่แล้ว: ลบคนเดิม (ที่ยังไม่เริ่มงาน) แล้วลงคนใหม่")
     cp.set_defaults(fn=cmd_copy)
     fl = sub.add_parser("deploy-file", help="วางแผนจาก CSV: date, outletId, userId")
     fl.add_argument("--job", type=int, required=True)
     fl.add_argument("--file", required=True)
     fl.add_argument("--yes", action="store_true")
     fl.add_argument("--allow-double", action="store_true", help="ยอมให้คนเดียวมีหลายร้านในวันเดียว")
+    fl.add_argument("--replace", action="store_true", help="ร้านที่มีคนอื่นอยู่แล้ว: ลบคนเดิม (ที่ยังไม่เริ่มงาน) แล้วลงคนใหม่")
     fl.set_defaults(fn=cmd_file)
     de = sub.add_parser("deploy-delete", help="ลบ entry ที่ยังไม่เริ่มงาน")
     de.add_argument("--job", type=int, required=True)
