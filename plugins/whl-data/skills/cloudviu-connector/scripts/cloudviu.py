@@ -6,6 +6,7 @@ cloudviu-connector : ดึงข้อมูลจาก CloudViu (อ่าน
   python cloudviu.py --account <บัญชี> projects --active
   python cloudviu.py --account <บัญชี> --org <id> records --from 2026-09-01 --to 2026-09-30
   python cloudviu.py --account <บัญชี> --org <id> attendance --from 2026-09-01 --to 2026-09-30
+  python cloudviu.py --account <บัญชี> --org <id> roster --jobs <job> --from 2026-09-01 --to 2026-09-14
 
 บัญชีอยู่ที่ ~/.cloudviu/accounts/<บัญชี>.json (แบบเดิม: --project <ชื่อ> + .claude/skills/cloudviu-<ชื่อ>/project.json)
 รหัสผ่านเก็บใน Windows Credential Manager แยกต่อบัญชี (cloudviu:<บัญชี>) - ไม่อยู่ในไฟล์ใดๆ
@@ -46,7 +47,7 @@ BASE = "https://app.cloudviu.co"
 #   loader   GET  <path>.data?<params>     -> turbo-stream {<route id>: {data: <ข้อมูลของ route นั้น>}, ...}
 #   session หมด -> 202 + SingleFetchRedirect {redirect:'/login'}
 #   export   GET  /job-record-download?... (resource route ไม่เปลี่ยน)
-CONNECTOR_VERSION = "2.2.0"   # 2.2.0: profile + ตรวจความผิดปกติหลังดึง / 2.1.0: --account (~/.cloudviu), login+scan, records (job-records API), doctor / 2.0.0: React Router v7 (.data + turbo-stream) / 1.2.0: setup ก่อนรู้ organization_id
+CONNECTOR_VERSION = "2.3.0"   # 2.3.0: roster (แผน deploy ใครลงร้านไหนวันไหน) / 2.2.1: รูปแบบรูปใหม่ {image:[{uri}]} / 2.2.0: profile + ตรวจความผิดปกติหลังดึง / 2.1.0: --account (~/.cloudviu), login+scan, records (job-records API), doctor / 2.0.0: React Router v7 (.data + turbo-stream) / 1.2.0: setup ก่อนรู้ organization_id
 
 SKILLS_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 REPO_ROOT = os.path.abspath(os.path.join(SKILLS_DIR, "..", ".."))
@@ -299,8 +300,10 @@ def cmd_set_password(args):
     saved = (kr.get_password(PROFILE_SERVICE, "mobile") or _env("MOBILE") or "").strip()
     hint = f" [Enter = ใช้ {mask(saved)}]" if saved else ""
     mobile = input(f"เบอร์มือถือที่ใช้ login CloudViu ({PROFILE}){hint}: ").strip() or saved
-    if not re.fullmatch(r"0\d{8,9}", mobile):
-        die("เบอร์ไม่ถูกรูปแบบ - ใส่ตัวเลข 9-10 หลักขึ้นต้นด้วย 0 ไม่มีขีดหรือช่องว่าง")
+    # เบอร์มือถือขึ้นต้นด้วย 0 แต่บัญชีทดสอบ/demo ของ CloudViu อาจเป็น ID ตัวเลขที่ไม่ขึ้นต้นด้วย 0
+    # ตรวจแค่ว่าเป็นตัวเลขล้วน - ถ้า ID ผิด CloudViu จะตอบ 401 ตอนลอง login ด้านล่างอยู่แล้ว
+    if not re.fullmatch(r"\d{6,12}", mobile):
+        die("เบอร์/ID ไม่ถูกรูปแบบ - ใส่ตัวเลขล้วน 6-12 หลัก ไม่มีขีดหรือช่องว่าง")
     keyring = kr
     # รหัสขึ้นบนจอ (พิมพ์ครั้งเดียว ไม่ต้องยืนยัน) - ลอง login ก่อนบันทึกจึงรู้ทันทีถ้าพิมพ์ผิด
     print("!! รหัสจะขึ้นบนจอ - ดูว่าไม่มีใครเห็นจอ และพิมพ์ cls ล้างจอหลังเสร็จ")
@@ -375,6 +378,10 @@ def login(mobile=None, pw=None, select_required=True):
     code, _, body = s.post(BASE + "/login.data", {"csrf": csrf, "mobile": mobile, "password": pw})
     if code == 401:
         die("login ไม่ผ่าน (HTTP 401) - เบอร์หรือรหัสผ่านไม่ถูกต้อง")
+    if code == 429:
+        # CloudViu จำกัดการ login เมื่อลองผิด/ลองถี่เกินไป - ลองซ้ำทันทียิ่งโดนนานขึ้น
+        die("CloudViu ระงับการ login ชั่วคราว (HTTP 429 ลองถี่เกินไป) - รอ 15-30 นาทีแล้วลองใหม่ครั้งเดียว "
+            "และหยุดสคริปต์/GAS ที่ login ด้วยรหัสเก่าก่อน ไม่งั้นจะโดนระงับต่อ")
     try:
         redirect = str((decode_turbo(body) or {}).get("redirect") or "")
     except ValueError:
@@ -1016,9 +1023,13 @@ def record_rows(rec, itemmap, products, include_names, include_photos):
             for sku, props in v.items():
                 for prop, x in _flat(props) if isinstance(props, dict) else [("value", props)]:
                     rows.append(dict(head, sku=sku, product=products.get(sku, ""), property=prop or "value", value=x))
-        elif qt == "image" or (isinstance(v, dict) and "url" in v):
-            imgs = v if isinstance(v, list) else [v]
-            urls = [i.get("url") for i in imgs if isinstance(i, dict) and i.get("url")]
+        elif qt == "image" or (isinstance(v, dict) and ("url" in v or "image" in v)):
+            # รูปแบบที่เจอ: {url,...} / [{url},...] / {image: [{uri, ratio, method}, ...], location, timestamp} (ธ.ค. 2026)
+            if isinstance(v, dict) and isinstance(v.get("image"), list):
+                imgs = v["image"]
+            else:
+                imgs = v if isinstance(v, list) else [v]
+            urls = [i.get("url") or i.get("uri") for i in imgs if isinstance(i, dict) and (i.get("url") or i.get("uri"))]
             rows.append(dict(head, property="url" if include_photos else "photos",
                              value="\n".join(urls) if include_photos else len(urls)))
         elif isinstance(v, list) and choices:
@@ -1210,6 +1221,145 @@ def cmd_records(args):
         check_records(recs, rows, start, end, key)
     if args.include_names or args.include_photos:
         print("!! ไฟล์นี้มีข้อมูลส่วนบุคคล/ลิงก์รูป - เก็บในที่ปลอดภัย อย่าส่งต่อโดยไม่ได้รับอนุมัติ")
+
+
+# ============================== ROSTER (แผน deploy: ใครลงร้านไหนวันไหน) ==============================
+ROUTE_DEPLOY_ENTRIES = "routes/_app.jobs.$id.deployment-entries"
+ROSTER_COLUMNS = ["date", "weekday", "jobId", "jobName", "outletId", "outlet", "province", "userId", "pcCode", "name",
+                  "status", "state", "checkIn", "checkOut", "deployedBy", "plannedAt"]
+_WD_TH = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"]
+
+
+def _bkk(iso):
+    return (dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")) + dt.timedelta(hours=7)) if iso else None
+
+
+def fetch_deploy_entries(s, job, start, end):
+    """deployment-entries ของ job ในช่วงวันที่ (กรองตามวันของงาน) ทุกหน้า - อ่านอย่างเดียว"""
+    items, page, job_meta = [], 1, {}
+    while True:
+        d = fetch_json(s, f"/jobs/{job}/deployment-entries", ROUTE_DEPLOY_ENTRIES,
+                       {"startAt": start.isoformat(), "endAt": end.isoformat(), "limit": 100, "page": page})
+        job_meta = d.get("job") or job_meta
+        dep = d.get("deployments") or {}
+        items += dep.get("items") or []
+        if page >= int((dep.get("meta") or {}).get("totalPages") or 1):
+            return job_meta, items
+        page += 1
+        if page > 200:
+            die("จำนวนหน้า deployment-entries ผิดปกติ - หยุดไว้ก่อน")
+
+
+def cmd_roster(args):
+    """แผน deploy จาก deployment-entries: ใครลงร้านไหนวันไหน + เช็คอินจริง (อ่านอย่างเดียว)
+    ผลลัพธ์ 3 ไฟล์: รายการ (1 แถว = 1 คน x 1 ร้าน x 1 วัน) / คน x วัน / ร้าน x วัน"""
+    start, end = dt.date.fromisoformat(args.start), dt.date.fromisoformat(args.end)
+    if end < start:
+        die("--from ต้องไม่เกิน --to")
+    if (end - start).days + 1 > MAX_RANGE_DAYS:
+        die(f"ช่วงวันที่เกิน {MAX_RANGE_DAYS} วัน - แบ่งดึงเป็นหลายครั้ง")
+    if not args.jobs:
+        die("ไม่มีเลข job - ใส่ --jobs <เลข> (ดูจากคำสั่ง jobs)")
+    today = dt.date.today()
+    s = login()
+    rows = []
+    for job in args.jobs:
+        meta, items = fetch_deploy_entries(s, job, start, end)
+        for x in items:
+            u, o = x.get("user") or {}, x.get("outlet") or {}
+            a = (x.get("attendances") or [{}])[0] or {}
+            cin, cout = _bkk(a.get("checkedInAt")), _bkk(a.get("checkedOutAt"))
+            day = dt.date.fromisoformat(str(x.get("date"))[:10])
+            if day < today:
+                state = "มาแล้ว" if cin else "ไม่มา"
+            elif day == today:
+                state = "เช็คอินแล้ว" if cin else "ยังไม่เช็คอิน"
+            else:
+                state = "แผน"
+            name = (u.get("displayName") or f"{u.get('firstName') or ''} {u.get('lastName') or ''}").strip()
+            planned = _bkk(x.get("createdAt"))
+            rows.append({
+                "date": day.isoformat(), "weekday": _WD_TH[day.weekday()], "jobId": job, "jobName": meta.get("name") or "",
+                "outletId": x.get("outletId"), "outlet": (o.get("name") or "").strip(), "province": o.get("province") or "",
+                "userId": x.get("userId"), "pcCode": u.get("projectCode") or "",
+                "name": name if args.include_names else "",
+                "status": x.get("status"), "state": state,
+                "checkIn": cin.strftime("%H:%M") if cin else "", "checkOut": cout.strftime("%H:%M") if cout else "",
+                "deployedBy": "self(QR)" if x.get("deployedById") == x.get("userId") else f"user {x.get('deployedById')}",
+                "plannedAt": planned.strftime("%Y-%m-%d %H:%M") if planned else "",
+                "_late": bool(planned and planned.date() >= day)})
+        print(f"job {job} {meta.get('name') or ''}: {len(items)} รายการ "
+              f"(selfDeployment={'เปิด' if meta.get('selfDeployment') else 'ปิด'})")
+    if not rows:
+        print("ไม่มีแผน deploy ในช่วงนี้")
+        return
+
+    rows.sort(key=lambda r: (r["date"], r["outlet"], r["userId"] or 0))
+    days = [start + dt.timedelta(days=i) for i in range((end - start).days + 1)]
+    who = lambda r: r["name"] or f"user {r['userId']}"   # projectCode ซ้ำกันได้หลายคน - ใช้ userId เป็นตัวระบุ
+    os.makedirs(args.out, exist_ok=True)
+    jtag = "-".join(map(str, args.jobs))
+    base = os.path.join(args.out, f"{PROJECT}_{ORGANIZATION_ID}_roster_job{jtag}_{start}_{end}{'_names' if args.include_names else ''}")
+    with open(base + ".csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=ROSTER_COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    head = [f"{d.strftime('%d/%m')} ({_WD_TH[d.weekday()]})" for d in days]
+    cell = collections.defaultdict(list)
+    for r in rows:
+        cell[("u", r["userId"], r["date"])].append(f"{r['outlet']} [{r['state']}{' ' + r['checkIn'] if r['checkIn'] else ''}]")
+        cell[("o", r["outletId"], r["date"])].append(f"{who(r)} [{r['state']}]")
+    people = sorted({(r["pcCode"], who(r), r["userId"]) for r in rows}, key=lambda t: (t[0], t[1]))
+    with open(base + "_people.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["pcCode", "คน", "userId"] + head)
+        for code, label, uid in people:
+            w.writerow([code, label, uid] + [" / ".join(cell.get(("u", uid, d.isoformat()), [])) for d in days])
+    outlets = sorted({(r["outletId"], r["outlet"], r["province"]) for r in rows}, key=lambda t: t[1])
+    with open(base + "_outlets.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["outletId", "ร้าน", "จังหวัด"] + head)
+        for oid, nm, prov in outlets:
+            w.writerow([oid, nm, prov] + [" / ".join(cell.get(("o", oid, d.isoformat()), [])) for d in days])
+
+    print(f"\nวันที่        แผน  มา/เช็คอิน  ไม่มา/ยังไม่  | วาง deploy ในวันนั้นหรือหลัง")
+    by_day = collections.defaultdict(collections.Counter)
+    for r in rows:
+        c = by_day[r["date"]]
+        c["plan"] += 1
+        c["in"] += bool(r["checkIn"])
+        c["miss"] += r["state"] in ("ไม่มา", "ยังไม่เช็คอิน")
+        c["late"] += r["_late"]
+    for d in days:
+        c = by_day.get(d.isoformat())
+        if c:
+            mark = " <- วันนี้" if d == today else (" (ข้างหน้า)" if d > today else "")
+            print(f"{d} ({_WD_TH[d.weekday()]:<2}) {c['plan']:>4}  {c['in']:>10}  {c['miss']:>11}  | {c['late']:>3}{mark}")
+    todays = [r for r in rows if r["date"] == today.isoformat()]
+    if todays:
+        print(f"\nวันนี้ {today}: {len(todays)} ร้าน")
+        for r in todays:
+            print(f"  {r['outlet'][:40]:<40} | {who(r)} | {r['state']} {r['checkIn']}")
+    warns = []
+    zero = [d for d, c in sorted(by_day.items()) if d < today.isoformat() and c["plan"] and not c["in"]]
+    if zero:
+        warns.append(f"มีแผนแต่ไม่มีใครเช็คอินเลย {len(zero)} วัน: {', '.join(zero[:10])} (วันหยุด? แผนวางผิด?)")
+    miss = sum(1 for r in rows if r["state"] == "ไม่มา")
+    past = sum(1 for r in rows if r["date"] < today.isoformat())
+    if past and miss / past > 0.1:
+        warns.append(f"แผนที่ผ่านมาแล้วไม่มีเช็คอิน {miss}/{past} ({miss * 100 // past}%)")
+    late = sum(1 for r in rows if r["_late"])
+    if late:
+        warns.append(f"วาง deploy ในวันทำงานหรือหลังจากนั้น {late} รายการ (deploy ช้า)")
+    dup = collections.Counter((r["userId"], r["date"]) for r in rows)
+    multi = sum(1 for v in dup.values() if v > 1)
+    if multi:
+        warns.append(f"คนเดียวมีแผนมากกว่า 1 ร้านในวันเดียว {multi} ครั้ง")
+    for w in warns:
+        print("⚠️ " + w)
+    print(f"\n{len(rows)} รายการ, {len(people)} คน, {len(outlets)} ร้าน -> {base}.csv (+ _people.csv, _outlets.csv)")
+    if args.include_names:
+        print("!! ไฟล์นี้มีชื่อพนักงาน - เก็บในที่ปลอดภัย อย่าส่งต่อโดยไม่ได้รับอนุมัติ")
 
 
 def _price_meaning(samples):
@@ -2102,6 +2252,14 @@ def main():
     rc.add_argument("--out", default=DEFAULT_OUT)
     rc.set_defaults(fn=cmd_records)
 
+    ro = sub.add_parser("roster", help="แผน deploy: ใครลงร้านไหนวันไหน + เช็คอินจริง (deployment-entries) เป็น CSV")
+    ro.add_argument("--from", dest="start", required=True, help="YYYY-MM-DD (วันของงาน)")
+    ro.add_argument("--to", dest="end", required=True, help="YYYY-MM-DD")
+    ro.add_argument("--jobs", type=int, nargs="+", default=DEFAULT_JOBS, help="job id (ไม่ใส่ = job ทั้งหมดของโปรเจกต์ที่สแกนไว้)")
+    ro.add_argument("--include-names", action="store_true", help="ใส่ชื่อพนักงาน (ค่าเริ่มต้นใช้ userId) - ใช้เมื่อจำเป็น")
+    ro.add_argument("--out", default=DEFAULT_OUT)
+    ro.set_defaults(fn=cmd_roster)
+
     pf = sub.add_parser("profile", help="วิเคราะห์โปรเจกต์: job / ฟอร์ม / คำถาม / ตัวเลือก / ความหมายราคา (ครั้งแรก + เมื่อฟอร์มเปลี่ยน)")
     pf.add_argument("--days", type=int, default=7, help="ดูย้อนหลังกี่วัน (ค่าเริ่มต้น 7)")
     pf.add_argument("--to", help="วันสุดท้าย YYYY-MM-DD (ค่าเริ่มต้น เมื่อวาน)")
@@ -2124,7 +2282,7 @@ def main():
     a.set_defaults(fn=cmd_attendance)
 
     args = p.parse_args()
-    if hasattr(args, "jobs") and not args.jobs and not getattr(args, "xlsx", None) and args.fn not in (cmd_records, cmd_profile):
+    if hasattr(args, "jobs") and not args.jobs and not getattr(args, "xlsx", None) and args.fn not in (cmd_records, cmd_profile, cmd_roster):
         die(f"ยังไม่มีเลข job ของ project '{PROJECT}' - ใส่ \"jobs\" ใน {CFG_PATH} หรือส่ง --jobs <เลข> "
             "(ดูเลขจาก URL ปุ่ม Export: job-record-download?jobIds=...)")
     args.fn(args)
