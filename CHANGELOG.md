@@ -1,5 +1,13 @@
 # Changelog
 
+## whl-data 0.7.0 (2026-12-09)
+- skill ใหม่ `cloudviu-team`: ดู/แก้ทีมใน CloudViu
+  `team-list`, `team-members`, `team-unassigned` (คนที่ยังไม่อยู่ทีมไหน, CSV ไม่มีชื่อ/เบอร์) - อ่านอย่างเดียว
+  `team-add`, `team-remove`, `team-role` - dry-run เป็นค่าเริ่มต้น, ส่งรายชื่อครบทั้งทีม, อ่านกลับทีมเป้าหมายและทีมเดิม
+  พบจากการทดสอบ: 1 คนอยู่ได้ทีมเดียวต่อโปรเจกต์ (เพิ่มเข้าทีมใหม่ = ถูกย้ายออกจากทีมเดิม, role กลับเป็น member)
+  -> `team-add` รับทีละทีม และต้องใส่ `--move` ถ้าจะย้ายคนข้ามทีม
+  ทดสอบจริงบนโปรเจกต์ทดสอบ: เพิ่ม, ถอด, ตั้ง/ยกเลิก supervisor, ย้ายข้ามทีมแล้วย้ายกลับ (คืนค่าเดิมแล้ว)
+
 ## whl-data 0.6.2 (2026-12-16)
 - แก้วิธีอัปเดต (README, whl-setup): ต้อง 2 คำสั่ง `/plugin marketplace update whl-marketplace` แล้ว `/plugin update whl-data@whl-marketplace` แล้วปิด-เปิดแอปใหม่
   คำสั่งแรกอย่างเดียวไม่ได้อัปเดต plugin ที่ติดตั้งอยู่ (ทดสอบ: ติดตั้ง 0.5.1 -> marketplace update -> ยังเป็น 0.5.1 -> plugin update -> 0.6.1)
