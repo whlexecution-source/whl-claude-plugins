@@ -4,7 +4,7 @@
 
 | plugin | มีอะไร |
 |---|---|
-| `whl-data` | `whl-setup` (checklist ตั้งค่าเครื่อง), `whl-workspace` (โครงโฟลเดอร์งานมาตรฐาน), `cloudviu-connector` (CloudViu job-records + attendance API + แผน deploy, อ่านอย่างเดียว), `cloudviu-qr` (deploy แบบ QR รายร้าน - เขียนข้อมูลจริง, dry-run ก่อน), `gas-connect` (แก้ Apps Script ผ่าน Chrome) |
+| `whl-data` | `whl-setup` (checklist ตั้งค่าเครื่อง), `whl-workspace` (โครงโฟลเดอร์งานมาตรฐาน), `cloudviu-connector` (CloudViu job-records + attendance API + แผน deploy, อ่านอย่างเดียว), `cloudviu-qr` (deploy แบบ QR รายร้าน - เขียนข้อมูลจริง, dry-run ก่อน), `cloudviu-deploy` (วางแผน deploy แทน data admin - เขียนข้อมูลจริง, dry-run ก่อน), `gas-connect` (แก้ Apps Script ผ่าน Chrome) |
 
 ## ติดตั้ง (ผู้ใช้ทั่วไป)
 คู่มือฉบับเต็มพร้อมวิธีแก้ปัญหา: [คู่มือตั้งค่า Claude สำหรับ Data Admin](https://docs.google.com/document/d/1LfY9pchbsLAxZKADUNdz0I9QJ7gyt3Bn9ojCRrIRLhU/edit) (เปิดได้เฉพาะบัญชีองค์กร)
