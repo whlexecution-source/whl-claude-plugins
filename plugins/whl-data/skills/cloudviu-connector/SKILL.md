@@ -88,6 +88,7 @@ python ${CLAUDE_SKILL_DIR}/scripts/cloudviu.py --account <บัญชี> --org
 | `records --from --to [--campaign/--jobs/--pad/--no-check]` | คำตอบฟอร์ม (job-records API) + ตรวจความผิดปกติ |
 | `attendance --from --to [--no-check]` | เข้า-ออกงาน (attendance API) + ตรวจความผิดปกติ |
 | `roster --jobs <job> --from --to [--include-names]` | แผน deploy: ใครลงร้านไหนวันไหน + เช็คอินจริง (deployment-entries) |
+| (skill `cloudviu-qr`) | สร้าง/ดูสถานะ/ทำรูป QR deploy รายร้าน - เป็น skill แยกเพราะเขียนข้อมูลจริง |
 | `jobs` / `campaigns [--forms]` | รายการ job / campaign / ฟอร์มของโปรเจกต์ |
 | `forget` | (ผู้ใช้รันเอง) ลบบัญชีออกจากเครื่อง |
 
