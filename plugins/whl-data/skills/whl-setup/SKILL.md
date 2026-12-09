@@ -74,4 +74,4 @@ https://docs.google.com/document/d/1LfY9pchbsLAxZKADUNdz0I9QJ7gyt3Bn9ojCRrIRLhU/
 | 5 | Apps Script ผ่าน Chrome (บัญชีงาน) | ✅ / ❌ | ... |
 | 6 | GitHub (เฉพาะผู้พัฒนา) | ✅ / ➖ ข้าม | ... |
 
-ปิดท้ายด้วย: ลิงก์คู่มือตั้งค่าฉบับเต็ม (ด้านบน), การอัปเดต plugin ทำได้ด้วย `/plugin marketplace update whl-marketplace` และงานที่แตะรหัสผ่าน สิทธิ์ หรือการเชื่อมระบบภายนอก ควรให้ทีม IT ตรวจสอบก่อนใช้งานจริง
+ปิดท้ายด้วย: ลิงก์คู่มือตั้งค่าฉบับเต็ม (ด้านบน), การอัปเดต plugin ต้องทำ 2 คำสั่ง `/plugin marketplace update whl-marketplace` แล้ว `/plugin update whl-data@whl-marketplace` แล้วปิด-เปิดแอปใหม่ (คำสั่งแรกอย่างเดียวไม่ได้อัปเดต plugin) และงานที่แตะรหัสผ่าน สิทธิ์ หรือการเชื่อมระบบภายนอก ควรให้ทีม IT ตรวจสอบก่อนใช้งานจริง

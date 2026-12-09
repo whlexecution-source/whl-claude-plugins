@@ -48,12 +48,17 @@
 ```
 ชื่อไฟล์: `<ลูกค้า>_<เนื้อหา>_<YYYY-MM-DD>.xlsx` / ห้ามเก็บ workspace ใน OneDrive หรือ Drive ที่ซิงก์
 
-## อัปเดต
+## อัปเดต (2 คำสั่ง แล้วปิด-เปิดแอปใหม่)
 ```
 /plugin marketplace update whl-marketplace
+/plugin update whl-data@whl-marketplace
 ```
-หรือเปิดอัปเดตอัตโนมัติ: `/plugin` > Marketplaces > whl-marketplace > Enable auto-update
-plugin จะอัปเดตเมื่อเลข `version` ใน `plugins/whl-data/.claude-plugin/plugin.json` เปลี่ยน
+แล้ว**ปิดแอป Claude ให้สนิทและเปิดใหม่** (plugin เปลี่ยนเวอร์ชันหลังรีสตาร์ต)
+- คำสั่งแรกแค่ดึงรายการล่าสุดจาก GitHub **ยังไม่ได้อัปเดต plugin ที่ติดตั้งอยู่** - ต้องมีคำสั่งที่สองเสมอ
+  (`claude plugin list` อาจแสดงเลขเวอร์ชันใหม่ทั้งที่ตัวที่ใช้อยู่ยังเป็นตัวเก่า อย่าเชื่อเลขนั้นอย่างเดียว)
+- ถ้าพิมพ์ในแชทไม่ได้ ใช้เทอร์มินัล (PowerShell) แทน: `claude plugin marketplace update whl-marketplace` แล้ว `claude plugin update whl-data@whl-marketplace`
+- เปิดอัปเดตอัตโนมัติได้ที่ `/plugin` > Marketplaces > whl-marketplace > Enable auto-update - ถ้าเปิดแอปใหม่แล้วยังไม่เห็น skill ใหม่ ให้ทำ 2 คำสั่งด้านบน
+- plugin จะมีของใหม่ให้อัปเดตเมื่อเลข `version` ใน `plugins/whl-data/.claude-plugin/plugin.json` เปลี่ยน
 
 ## ทั้งทีมใน repo งานเดียวกัน (ไม่บังคับ)
 ใส่ใน `.claude/settings.json` ของ repo งาน แล้ว Claude Code จะเสนอให้ติดตั้งเมื่อเปิดโฟลเดอร์นั้น
