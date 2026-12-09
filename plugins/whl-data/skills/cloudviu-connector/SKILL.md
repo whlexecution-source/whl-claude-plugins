@@ -1,6 +1,6 @@
 ---
 name: cloudviu-connector
-description: เชื่อม CloudViu แบบอ่านอย่างเดียว - login บัญชีของผู้ใช้, ดูโปรเจกต์ที่เข้าได้, ดึงคำตอบฟอร์ม (job-records API) และการเข้า-ออกงาน (attendance API) เป็น CSV ใช้เมื่อผู้ใช้ขอข้อมูล/รายงานจาก CloudViu, เพิ่มบัญชี CloudViu, หรือถามว่าบัญชีเข้าโปรเจกต์ไหนได้
+description: เชื่อม CloudViu แบบอ่านอย่างเดียว - login บัญชีของผู้ใช้, ดูโปรเจกต์ที่เข้าได้, ดึงคำตอบฟอร์ม (job-records API) และการเข้า-ออกงาน (attendance, แผน deploy ว่าใครลงร้านไหนวันไหน API) เป็น CSV ใช้เมื่อผู้ใช้ขอข้อมูล/รายงานจาก CloudViu, เพิ่มบัญชี CloudViu, หรือถามว่าบัญชีเข้าโปรเจกต์ไหนได้
 ---
 
 # CloudViu connector
@@ -69,6 +69,11 @@ python ${CLAUDE_SKILL_DIR}/scripts/cloudviu.py --account <บัญชี> --org
   - เป็นข้อมูลปัจจุบันของคำตอบ: SKU ที่ถูกลบออกจากคำตอบจะไม่อยู่ (Export / BigQuery ยังมีแถวค้าง - ผู้ใช้ยืนยันว่า API ถูก)
   - ราคาใน product-offtake บางโปรเจกต์เป็นราคาต่อชิ้น บางโปรเจกต์เป็นยอดรวมบรรทัด - ถามผู้ใช้ก่อนคูณ
 - **`attendance`** = เข้า-ออกงานจาก attendance API (ตัดชื่อ รูป พิกัด ชื่อหัวหน้าทิ้งเป็นค่าเริ่มต้น เก็บ userId)
+- **`roster --jobs <job> --from --to`** = แผน deploy: ใครลงร้านไหนวันไหน + เช็คอินจริง (deployment-entries) อ่านอย่างเดียว
+  -> 3 CSV: รายการ (1 แถว = คน x ร้าน x วัน), `_people` (คน x วัน), `_outlets` (ร้าน x วัน)
+  ค่าเริ่มต้นระบุคนด้วย userId (projectCode ซ้ำกันได้หลายคน) / `--include-names` ใส่ชื่อเมื่อจำเป็น
+  ตรวจให้: วันที่มีแผนแต่ไม่มีใครเช็คอิน, % แผนที่ไม่มา, deploy ช้า (วางแผนในวันทำงานหรือหลังจากนั้น), คนเดียวหลายร้านในวันเดียว
+  ใช้ตอบ "ตอนนี้ใครลงร้านไหน", "วันนี้ใครยังไม่เข้า", "แผนสัปดาห์หน้า" (BigQuery ไม่มีข้อมูลแผน deploy)
 - job ชื่อ "บันทึกการทำงาน" / "เช็คเข้างาน" มักเป็น job เช็คอินอย่างเดียว ข้อมูลฟอร์มอยู่ใน job อื่นของโปรเจกต์
 - CloudViu แยกโปรเจกต์รายเดือนบ่อย - ถ้าผู้ใช้หาโปรเจกต์ใหม่ไม่เจอ ให้สแกนใหม่: `--account <บัญชี> scan`
 
@@ -82,6 +87,7 @@ python ${CLAUDE_SKILL_DIR}/scripts/cloudviu.py --account <บัญชี> --org
 | `profile [--days 7]` | วิเคราะห์ job / ฟอร์ม / คำถาม / ตัวเลือก / ความหมายราคา + สิ่งที่เปลี่ยน |
 | `records --from --to [--campaign/--jobs/--pad/--no-check]` | คำตอบฟอร์ม (job-records API) + ตรวจความผิดปกติ |
 | `attendance --from --to [--no-check]` | เข้า-ออกงาน (attendance API) + ตรวจความผิดปกติ |
+| `roster --jobs <job> --from --to [--include-names]` | แผน deploy: ใครลงร้านไหนวันไหน + เช็คอินจริง (deployment-entries) |
 | `jobs` / `campaigns [--forms]` | รายการ job / campaign / ฟอร์มของโปรเจกต์ |
 | `forget` | (ผู้ใช้รันเอง) ลบบัญชีออกจากเครื่อง |
 
