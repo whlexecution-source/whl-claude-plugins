@@ -272,20 +272,110 @@ def cmd_export(c, s, a):
     print("!! ไฟล์นี้มี token (= สิทธิ์ deploy) - ห้ามแชร์แบบ Anyone with the link / ห้ามอัปโหลดที่อื่น ใช้เสร็จแล้วลบ")
 
 
-def qr_png(text, path):
+THAI_FONTS = [  # ฟอนต์ที่มีภาษาไทย (Windows / macOS / Linux)
+    r"C:\Windows\Fonts\LeelawUI.ttf", r"C:\Windows\Fonts\leelawad.ttf", r"C:\Windows\Fonts\tahoma.ttf",
+    "/System/Library/Fonts/Supplemental/Tahoma.ttf", "/Library/Fonts/Tahoma.ttf", "/System/Library/Fonts/Thonburi.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf", "/usr/share/fonts/truetype/tlwg/Garuda.ttf",
+]
+THAI_FONTS_BOLD = [r"C:\Windows\Fonts\leelawdb.ttf", r"C:\Windows\Fonts\tahomabd.ttf"]
+
+
+def _font(size, bold=False):
+    from PIL import ImageFont
+    for p in (THAI_FONTS_BOLD if bold else []) + THAI_FONTS:
+        if os.path.isfile(p):
+            try:
+                return ImageFont.truetype(p, size), True
+            except OSError:
+                continue
+    return ImageFont.load_default(), False
+
+
+_UPPER = set("ัิีึื็ํ")   # สระบน ั ิ ี ึ ื ็ ํ
+_TONE = set("่้๊๋์")                # วรรณยุกต์ ่ ้ ๊ ๋ ์
+
+
+def _split_marks(text):
+    """Pillow ที่ไม่มี raqm วาดวรรณยุกต์ทับสระบนที่ตำแหน่งเดียวกัน (ที่ -> ที) - แยกวรรณยุกต์พวกนั้นออกไปวาดยกขึ้นเอง"""
+    main, marks = "", []
+    for i, ch in enumerate(text):
+        if ch in _TONE and i and text[i - 1] in _UPPER:
+            marks.append((len(main), ch))
+        else:
+            main += ch
+    return main, marks
+
+
+def _draw_thai(d, xy, text, font, size, fill):
+    x, y = xy
+    main, marks = _split_marks(text)
+    d.text((x, y), main, fill=fill, font=font)
+    for pos, ch in marks:
+        d.text((x + d.textlength(main[:pos], font=font), y - int(size * 0.30)), ch, fill=fill, font=font)
+
+
+def _wrap(draw, text, font, width):
+    """ตัดบรรทัดตามความกว้าง (ภาษาไทยไม่มีช่องว่าง - ตัดทีละตัวอักษรเมื่อคำยาวเกิน)"""
+    out, line = [], ""
+    for ch in text:
+        if draw.textlength(line + ch, font=font) <= width:
+            line += ch
+            continue
+        cut = line.rfind(" ")
+        if cut > len(line) * 0.5:
+            out.append(line[:cut]); line = line[cut + 1:] + ch
+        else:
+            out.append(line); line = ch
+    if line:
+        out.append(line)
+    return out
+
+
+def qr_png(text, path, caption=None):
+    """รูป QR + ข้อความใต้ QR: caption = [(ข้อความ, ขนาด, ตัวหนา), ...] ต้องมี qrcode + Pillow ถึงจะใส่ข้อความได้"""
     try:
         import qrcode
-        img = qrcode.make(text, box_size=10, border=4)
-        img.save(path)
-        return True
+        from PIL import Image, ImageDraw
     except ImportError:
-        pass
-    try:
-        import segno
+        try:
+            import segno
+        except ImportError:
+            return False
         segno.make(text, error="m").save(path, scale=10, border=4)
+        if caption:
+            print("!! ไม่มี Pillow - รูปไม่มีชื่อร้าน/วันที่ (ติดตั้ง: python -m pip install qrcode[pil])")
         return True
-    except ImportError:
-        return False
+    qr = qrcode.make(text, box_size=10, border=4).convert("RGB")
+    if not caption:
+        qr.save(path)
+        return True
+    W, pad = max(qr.width, 600), 24
+    probe = ImageDraw.Draw(Image.new("RGB", (W, 10), "white"))
+    blocks, thai_ok = [], True
+    for txt, size, bold in caption:
+        f, ok = _font(size, bold)
+        thai_ok &= ok
+        for ln in _wrap(probe, str(txt), f, W - 2 * pad):
+            blocks.append((ln, f, int(size * 1.35), size))
+    if not thai_ok:
+        print("!! ไม่พบฟอนต์ภาษาไทยในเครื่อง - ข้อความใต้ QR อาจอ่านไม่ออก")
+    H = qr.height + sum(b[2] for b in blocks) + pad * 2
+    img = Image.new("RGB", (W, H), "white")
+    img.paste(qr, ((W - qr.width) // 2, 0))
+    d = ImageDraw.Draw(img)
+    y = qr.height + pad // 2
+    for ln, f, h, size in blocks:
+        width = d.textlength(_split_marks(ln)[0], font=f)
+        _draw_thai(d, ((W - width) / 2, y), ln, f, size, (20, 20, 20))
+        y += h
+    d.rectangle([0, 0, W - 1, H - 1], outline=(160, 160, 160), width=2)
+    img.save(path)
+    return True
+
+
+def th_date(iso):
+    y, m, d = iso.split("-")
+    return f"{int(d)}/{int(m)}/{y}"
 
 
 def cmd_images(c, s, a):
@@ -296,22 +386,25 @@ def cmd_images(c, s, a):
         return
     folder = out_folder(c, a, "images")
     os.makedirs(folder, exist_ok=True)
+    project = str((job.get("project") or {}).get("name") or f"Project {c.PROJECT_ID}").strip()
     cards = []
     for r in rows:
         fname = re.sub(r'[\\/:*?"<>|\s]+', "_", f"{r['storeCode'] or r['outletId']}_{r['outlet']}")[:80] + f"_{r['startAt']}_{r['endAt']}.png"
-        if not qr_png(r["token"], os.path.join(folder, fname)):
+        caption = [(project, 26, False),
+                   (r["outlet"], 34, True),
+                   (" ".join(x for x in (r["storeCode"], r["province"]) if x), 24, False),
+                   (f"ใช้ได้ {th_date(r['startAt'])} - {th_date(r['endAt'])}", 28, True)]
+        if not qr_png(r["token"], os.path.join(folder, fname), caption):
             sys.exit("ERROR: ไม่มีไลบรารีทำรูป QR - ให้ผู้ใช้รัน `python -m pip install qrcode[pil]` (หรือ segno) แล้วลองใหม่")
         cards.append((fname, r))
     page = ["<!doctype html><meta charset='utf-8'><title>QR deploy</title>",
             "<style>body{font-family:Tahoma,sans-serif;margin:16px}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}"
-            ".c{border:1px solid #999;padding:10px;text-align:center;page-break-inside:avoid}.c img{width:200px;height:200px}"
-            ".n{font-weight:bold;font-size:15px}.s{font-size:12px;color:#333}</style>",
-            f"<h3>{html.escape(str(job.get('name') or ''))} (job {a.job}) ช่วง {a.start} ถึง {a.end}</h3>",
+            ".c{text-align:center;page-break-inside:avoid}.c img{width:100%;max-width:300px}"
+            ".s{font-size:12px;color:#333}</style>",
+            f"<h3>{html.escape(project)} / {html.escape(str(job.get('name') or ''))} (job {a.job}) ช่วง {a.start} ถึง {a.end}</h3>",
             "<p class='s'>สแกนด้วยแอป CloudViu ที่ร้านตามชื่อบนการ์ด / QR นี้ให้สิทธิ์เข้างาน - ห้ามโพสต์หรือส่งต่อในกลุ่มที่มีคนนอก</p><div class='g'>"]
-    for fname, r in cards:
-        page.append(f"<div class='c'><img src='{html.escape(fname)}'><div class='n'>{html.escape(r['outlet'])}</div>"
-                    f"<div class='s'>{html.escape(r['storeCode'])} {html.escape(r['province'])}<br>"
-                    f"ใช้ได้ {r['startAt']} ถึง {r['endAt']}</div></div>")
+    for fname, r in cards:   # ชื่อโปรเจกต์ ร้าน และวันที่อยู่ในรูปแล้ว
+        page.append(f"<div class='c'><img src='{html.escape(fname)}' alt='{html.escape(r['outlet'])}'></div>")
     page.append("</div>")
     with open(os.path.join(folder, "print.html"), "w", encoding="utf-8") as f:
         f.write("\n".join(page))
