@@ -1,5 +1,19 @@
 # Changelog
 
+## whl-data 0.8.0 (2026-12-11)
+- skill ใหม่ `cloudviu-form`: ดูฟอร์ม และเพิ่ม SKU เข้าคำถามแบบสินค้า
+  `form-list`, `form-show`, `sku-check` - อ่านอย่างเดียว
+  `sku-add` - dry-run เป็นค่าเริ่มต้น, เช็ค SKU กับ product master (ต้อง active) ก่อนเขียน, ส่งฟอร์มครบทุกคำถาม,
+  แก้ SKU ทั้ง 3 ช่อง (data / products / option.data), อ่านกลับว่าคำถามอื่นไม่เปลี่ยนและ SKU ครบ, เพิ่มอย่างเดียวไม่ลบ
+  พบจากการทดสอบ: ระบบรับ SKU ที่ไม่มีจริงเงียบๆ และคำถามที่ไม่ได้ส่งไปตอนบันทึกจะถูกลบ
+  ทดสอบจริงบนฟอร์มทดสอบ: ตั้งคำถาม 3 ข้อ (มีเงื่อนไข + Product Sale), เพิ่ม SKU, กัน SKU ปลอม / คำถามที่ไม่ใช่แบบสินค้า, คืนค่าเดิมแล้ว
+- skill ใหม่ `cloudviu-product`: product master ทีละสินค้า
+  `product-list`, `product-show`, `product-refs` (category ของโปรเจกต์ + ค้น brand) - อ่านอย่างเดียว
+  `product-create`, `product-edit` (แก้เฉพาะช่องที่สั่ง ส่งกลับทั้งตัว), `product-delete` - dry-run เป็นค่าเริ่มต้น, อ่านกลับทุกครั้ง
+  กัน: SKU ซ้ำ, category ไม่อยู่ในโปรเจกต์, brand ไม่มีจริง, ลบ SKU ที่ยังอยู่ในฟอร์ม (แนะนำ --status inactive แทน)
+  พบจากการทดสอบ: แก้ไขใช้ POST (ไม่ใช่ PATCH), ระบบบังคับ type ตอนสร้าง (ไม่ใส่ได้ 400)
+  ทดสอบจริงบนโปรเจกต์ทดสอบ: สร้าง, แก้ชื่อ/ราคา, inactive, กันลบตอนอยู่ในฟอร์ม, ลบ - คืนค่าเดิมแล้ว
+
 ## whl-data 0.7.0 (2026-12-09)
 - skill ใหม่ `cloudviu-team`: ดู/แก้ทีมใน CloudViu
   `team-list`, `team-members`, `team-unassigned` (คนที่ยังไม่อยู่ทีมไหน, CSV ไม่มีชื่อ/เบอร์) - อ่านอย่างเดียว
